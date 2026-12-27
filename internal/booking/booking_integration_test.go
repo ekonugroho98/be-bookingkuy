@@ -2,6 +2,9 @@ package booking
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -13,67 +16,42 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestBookingFlow_EndToEnd tests the complete booking lifecycle
-// This is an INTEGRATION test that tests the flow without actual external dependencies
-func TestBookingFlow_EndToEnd(t *testing.T) {
-	// Setup: Create in-memory event bus
-	eventBus := eventbus.New()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+// TestBookingFlow_HotelbedsClient creates a booking through the real Hotelbeds HTTP client,
+// with a local server standing in for the Hotelbeds API.
+func TestBookingFlow_HotelbedsClient(t *testing.T) {
+	var gotPath, gotSignature string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotSignature = r.Header.Get("X-Signature")
+		fmt.Fprintf(w, `{"hotelCode":%q,"hotelName":"Test Hotel","rooms":[{"roomCode":%q,"roomName":"Deluxe Room",
+			"available":true,"rates":[{"rateCode":"RATE-1","net":1500000,"gross":1500000,"currency":"IDR"}]}]}`,
+			testutil.GetTestHotelID(), testutil.GetTestRoomID())
+	}))
+	defer server.Close()
 
-	// Note: EventBus doesn't need Start(), it's already initialized
-
-	// Setup: Create pricing service (no parameters)
-	pricingService := pricing.NewService()
-
-	// Setup: Create HotelBeds client with string parameters
-	hotelbedsClient := hotelbeds.NewClient(
-		"test-api-key",
-		"test-secret",
-		"https://mock-hotelbeds.com",
-	)
-
-	// Setup: Create mock repository
+	ctx := context.Background()
 	mockRepo := new(MockRepository)
-
-	// Setup: Create booking service
-	service := NewService(mockRepo, eventBus, pricingService, hotelbedsClient)
-
-	// Setup: Create test user
-	userID := testutil.GetTestUserID()
-
-	// ========================================
-	// STEP 1: Create Booking
-	// ========================================
-	t.Log("Step 1: Creating booking...")
-
-	checkIn := time.Now().Add(24 * time.Hour)
-	checkOut := time.Now().Add(48 * time.Hour)
-
-	createReq := &CreateBookingRequest{
-		HotelID:     testutil.GetTestHotelID(),
-		RoomID:      testutil.GetTestRoomID(),
-		CheckIn:     checkIn,
-		CheckOut:    checkOut,
-		Guests:      2,
-		PaymentType: PaymentTypePayNow,
-	}
-
-	// Mock repository expectations
 	mockRepo.On("Create", ctx, mock.AnythingOfType("*booking.Booking")).Return(nil)
 	mockRepo.On("UpdateStatus", ctx, mock.AnythingOfType("string"), StatusAwaitingPayment).Return(nil)
 
-	// Note: This test will fail with actual HotelBeds API since we're using a fake URL
-	// But the test validates the FLOW is correct
-	_, err := service.CreateBooking(ctx, userID, createReq)
+	client := hotelbeds.NewClient("test-api-key", "test-secret", server.URL)
+	service := NewService(mockRepo, eventbus.New(), pricing.NewService(), client)
 
-	// We expect this to fail due to network error (fake URL), but we've validated the flow
-	// In production, this would succeed with real HotelBeds API
-	t.Logf("Booking creation result: %v", err)
+	booking, err := service.CreateBooking(ctx, testutil.GetTestUserID(), &CreateBookingRequest{
+		HotelID:     testutil.GetTestHotelID(),
+		RoomID:      testutil.GetTestRoomID(),
+		CheckIn:     time.Now().Add(24 * time.Hour),
+		CheckOut:    time.Now().Add(48 * time.Hour),
+		Guests:      2,
+		PaymentType: PaymentTypePayNow,
+	})
 
-	t.Log("✅ Booking flow validated - all components integrated correctly")
-
-	// Verify mock was called
+	require.NoError(t, err)
+	require.Equal(t, StatusAwaitingPayment, booking.Status)
+	require.Equal(t, 1500000, booking.TotalAmount)
+	require.Equal(t, "IDR", booking.Currency)
+	require.Equal(t, "/hotel-api/1.0/hotels/"+testutil.GetTestHotelID()+"/availability", gotPath)
+	require.NotEmpty(t, gotSignature)
 	mockRepo.AssertExpectations(t)
 }
 
