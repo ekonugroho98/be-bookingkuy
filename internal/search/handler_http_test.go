@@ -44,7 +44,7 @@ func TestSearchHandler_SearchHotels_Success(t *testing.T) {
 			{
 				ID:      "hotel-1",
 				Name:    "Grand Hotel Bali",
-				Country: "Indonesia",
+				CountryCode: "ID",
 				City:    "Bali",
 			},
 		},
@@ -280,7 +280,7 @@ func TestSearchHandler_SearchHotels_WithPriceFilters(t *testing.T) {
 			{
 				ID:      "hotel-1",
 				Name:    "Bali Resort",
-				Country: "Indonesia",
+				CountryCode: "ID",
 				City:    "Bali",
 			},
 		},
