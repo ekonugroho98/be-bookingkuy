@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -82,9 +81,15 @@ func TestBookingHandler_CreateBooking_Success(t *testing.T) {
 		},
 	}, nil)
 
-	// Mock: Successful booking creation
-	mockRepo.On("Create", mock.AnythingOfType("*context.valueCtx"), mock.AnythingOfType("*booking.Booking")).Return(nil)
-	mockRepo.On("UpdateStatus", mock.AnythingOfType("*context.valueCtx"), mock.AnythingOfType("string"), StatusAwaitingPayment).Return(nil)
+	// Mock: Successful booking creation, then the handler reads the stored booking back
+	stored := &Booking{}
+	mockRepo.On("Create", mock.AnythingOfType("*context.valueCtx"), mock.AnythingOfType("*booking.Booking")).
+		Run(func(args mock.Arguments) { *stored = *args.Get(1).(*Booking) }).Return(nil)
+	mockRepo.On("UpdateStatus", mock.AnythingOfType("*context.valueCtx"), mock.AnythingOfType("string"), StatusAwaitingPayment).
+		Run(func(args mock.Arguments) { stored.Status = args.Get(2).(BookingStatus) }).Return(nil)
+	mockRepo.On("GetByID", mock.AnythingOfType("*context.valueCtx"), mock.AnythingOfType("string")).Return(stored, nil)
+	mockHB.On("GetHotelDetails", mock.AnythingOfType("*context.valueCtx"), "hotel-1").
+		Return(&hotelbeds.HotelDetailsResponse{HotelCode: "hotel-1", HotelName: "Test Hotel"}, nil)
 	mockEB.On("Publish", mock.AnythingOfType("*context.valueCtx"), "booking.created", mock.AnythingOfType("map[string]interface {}")).Return(nil)
 
 	// Create HTTP request with auth
@@ -105,13 +110,15 @@ func TestBookingHandler_CreateBooking_Success(t *testing.T) {
 	// Assertions
 	require.Equal(t, http.StatusCreated, rr.Code)
 
-	var respBody Booking
+	var respBody BookingResponse
 	err := json.NewDecoder(rr.Body).Decode(&respBody)
 	require.NoError(t, err)
 
 	assert.Equal(t, userID, respBody.UserID)
 	assert.Equal(t, "hotel-1", respBody.HotelID)
-	assert.Equal(t, StatusAwaitingPayment, respBody.Status)
+	assert.Equal(t, "Test Hotel", respBody.HotelName)
+	assert.Equal(t, StatusAwaitingPayment, stored.Status)
+	assert.Equal(t, "Pending", respBody.Status)
 	assert.Equal(t, 1500000, respBody.TotalAmount) // Real price from HotelBeds!
 
 	mockRepo.AssertExpectations(t)
@@ -120,9 +127,6 @@ func TestBookingHandler_CreateBooking_Success(t *testing.T) {
 }
 
 // TestBookingHandler_GetBooking_Success tests successful booking retrieval via HTTP
-// NOTE: This test is expected to fail because PathValue requires an actual HTTP router
-// In a real integration test with a test server, this would work. For handler-level testing,
-// we'd need to mock the PathValue method or use a test router.
 func TestBookingHandler_GetBooking_Success(t *testing.T) {
 	// Setup
 	mockRepo := new(MockRepository)
@@ -145,12 +149,13 @@ func TestBookingHandler_GetBooking_Success(t *testing.T) {
 		BookingReference: "BKG-TEST123",
 		CreatedAt:        time.Now(),
 	}
-	mockRepo.On("GetByID", mock.AnythingOfType("*context.emptyCtx"), bookingID).Return(expectedBooking, nil)
+	mockRepo.On("GetByID", mock.Anything, bookingID).Return(expectedBooking, nil)
+	mockHB.On("GetHotelDetails", mock.Anything, "hotel-1").
+		Return(&hotelbeds.HotelDetailsResponse{HotelCode: "hotel-1", HotelName: "Test Hotel"}, nil)
 
 	// Create HTTP request
 	req := httptest.NewRequest("GET", "/bookings/"+bookingID, nil)
-	// Set path value manually (simulating router)
-	req = req.WithContext(context.WithValue(req.Context(), "id", bookingID))
+	req.SetPathValue("id", bookingID)
 
 	// Create response recorder
 	rr := httptest.NewRecorder()
@@ -161,12 +166,13 @@ func TestBookingHandler_GetBooking_Success(t *testing.T) {
 	// Assertions
 	require.Equal(t, http.StatusOK, rr.Code)
 
-	var respBody Booking
+	var respBody BookingResponse
 	err := json.NewDecoder(rr.Body).Decode(&respBody)
 	require.NoError(t, err)
 
 	assert.Equal(t, bookingID, respBody.ID)
-	assert.Equal(t, StatusConfirmed, respBody.Status)
+	assert.Equal(t, "Test Hotel", respBody.HotelName)
+	assert.Equal(t, "Confirmed", respBody.Status)
 
 	mockRepo.AssertExpectations(t)
 }
@@ -185,12 +191,11 @@ func TestBookingHandler_GetBooking_NotFound(t *testing.T) {
 	bookingID := "non-existent"
 
 	// Mock: Booking not found
-	mockRepo.On("GetByID", mock.AnythingOfType("*context.emptyCtx"), bookingID).Return(nil, errors.New("booking not found"))
+	mockRepo.On("GetByID", mock.Anything, bookingID).Return(nil, ErrBookingNotFound)
 
 	// Create HTTP request
 	req := httptest.NewRequest("GET", "/bookings/"+bookingID, nil)
-	// Set path value manually (simulating router)
-	req = req.WithContext(context.WithValue(req.Context(), "id", bookingID))
+	req.SetPathValue("id", bookingID)
 
 	// Create response recorder
 	rr := httptest.NewRecorder()
@@ -233,16 +238,15 @@ func TestBookingHandler_CancelBooking_Success(t *testing.T) {
 		BookingReference: "BKG-TEST123",
 		CreatedAt:        time.Now(),
 	}
-	mockRepo.On("GetByID", mock.AnythingOfType("*context.emptyCtx"), bookingID).Return(existingBooking, nil)
+	mockRepo.On("GetByID", mock.Anything, bookingID).Return(existingBooking, nil)
 
 	// Mock: Cancel successful
-	mockRepo.On("UpdateStatus", mock.AnythingOfType("*context.emptyCtx"), bookingID, StatusCancelled).Return(nil)
-	mockEB.On("Publish", mock.AnythingOfType("*context.emptyCtx"), "booking.cancelled", mock.AnythingOfType("map[string]interface {}")).Return(nil)
+	mockRepo.On("UpdateStatus", mock.Anything, bookingID, StatusCancelled).Return(nil)
+	mockEB.On("Publish", mock.Anything, "booking.cancelled", mock.AnythingOfType("map[string]interface {}")).Return(nil)
 
 	// Create HTTP request
 	req := httptest.NewRequest("POST", "/bookings/"+bookingID+"/cancel", nil)
-	// Set path value manually (simulating router)
-	req = req.WithContext(context.WithValue(req.Context(), "id", bookingID))
+	req.SetPathValue("id", bookingID)
 
 	// Create response recorder
 	rr := httptest.NewRecorder()
@@ -261,7 +265,7 @@ func TestBookingHandler_CancelBooking_Success(t *testing.T) {
 	assert.NotNil(t, respBody["booking"])
 
 	booking := respBody["booking"].(map[string]interface{})
-	assert.Equal(t, StatusCancelled, booking["status"])
+	assert.Equal(t, string(StatusCancelled), booking["status"])
 
 	mockRepo.AssertExpectations(t)
 	mockEB.AssertExpectations(t)
@@ -304,6 +308,8 @@ func TestBookingHandler_GetMyBookings_Success(t *testing.T) {
 		},
 	}
 	mockRepo.On("GetByUserID", mock.AnythingOfType("*context.valueCtx"), userID, 20, 0).Return(expectedBookings, nil)
+	mockHB.On("GetHotelDetails", mock.Anything, mock.AnythingOfType("string")).
+		Return(&hotelbeds.HotelDetailsResponse{HotelName: "Test Hotel"}, nil)
 
 	// Create HTTP request with auth
 	req := httptest.NewRequest("GET", "/bookings/my?page=1&per_page=20", nil)

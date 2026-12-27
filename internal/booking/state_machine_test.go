@@ -377,9 +377,9 @@ func TestStateMachine_ConcurrentTransitions(t *testing.T) {
 	sm := NewStateMachine(booking)
 	errChan := make(chan error, 2)
 
-	// Attempt two concurrent transitions
+	// Cancel twice at once: CANCELLED is final, so only the first call can win
 	go func() {
-		errChan <- sm.Transition(StatusAwaitingPayment)
+		errChan <- sm.Transition(StatusCancelled)
 	}()
 
 	go func() {
