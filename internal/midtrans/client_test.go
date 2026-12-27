@@ -127,6 +127,15 @@ func TestValidateWebhookSignature_WrongServerKey(t *testing.T) {
 	assert.False(t, isValid2)
 }
 
+// TestValidateWebhookSignature_EmptyServerKey tests that a forgeable signature is rejected
+func TestValidateWebhookSignature_EmptyServerKey(t *testing.T) {
+	client := NewClient(Config{})
+
+	forged := fmt.Sprintf("%x", sha512.Sum512([]byte("ORDER-123"+"200"+"100000.00")))
+
+	assert.False(t, client.ValidateWebhookSignature("ORDER-123", "200", "100000.00", forged))
+}
+
 // TestMapTransactionStatus tests mapping Midtrans transaction statuses
 func TestMapTransactionStatus(t *testing.T) {
 	tests := []struct {

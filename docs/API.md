@@ -536,7 +536,8 @@ Authorization: Bearer <token>
 #### Payment Webhook
 **POST** `/api/v1/payments/webhook`
 
-Midtrans webhook endpoint (public, no authentication required).
+Midtrans webhook endpoint (public). Every request must carry a valid Midtrans `signature_key`:
+`SHA512(order_id + status_code + gross_amount + server_key)`.
 
 **Request Body:** (Sent by Midtrans)
 ```json
@@ -544,20 +545,23 @@ Midtrans webhook endpoint (public, no authentication required).
   "transaction_time": "2025-01-10 10:05:00",
   "transaction_status": "settlement",
   "transaction_id": "abc123",
+  "status_code": "200",
   "status_message": "Success",
   "signature_key": "...",
   "payment_type": "gopay",
   "order_id": "payment-123",
-  "gross_amount": "3000000"
+  "gross_amount": "3000000.00"
 }
 ```
 
-**Response (200 OK):**
+**Response (200 OK):** also returned for repeated or late notifications, which are ignored.
 ```json
 {
   "message": "Webhook processed successfully"
 }
 ```
+
+**Errors:** `401` invalid signature, `404` unknown payment, `400` amount mismatch or unknown status.
 
 ---
 

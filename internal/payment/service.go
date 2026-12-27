@@ -3,6 +3,7 @@ package payment
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/ekonugroho98/be-bookingkuy/internal/midtrans"
 	"github.com/ekonugroho98/be-bookingkuy/internal/shared/eventbus"
@@ -113,92 +114,96 @@ func (s *service) CreatePayment(ctx context.Context, req *CreatePaymentRequest, 
 	return payment, nil
 }
 
+// HandleWebhook applies a Midtrans notification to the matching payment.
+// The signature is checked before anything else because the endpoint is public.
 func (s *service) HandleWebhook(ctx context.Context, payload *WebhookPayload) error {
-	// For Midtrans webhooks, we need to find payment by OrderID first
-	var payment *Payment
-	var err error
+	if s.midtransClient == nil || !s.midtransClient.ValidateWebhookSignature(
+		payload.OrderID,
+		payload.StatusCode,
+		payload.GrossAmount,
+		payload.SignatureKey,
+	) {
+		return ErrInvalidSignature
+	}
 
-	if payload.OrderID != "" && s.midtransClient != nil {
-		// Midtrans webhook - find payment by provider reference
-		payment, err = s.repo.GetByProviderRef(ctx, payload.OrderID)
-		if err != nil {
-			logger.ErrorWithErr(err, "Failed to get payment by provider ref")
-			return err
-		}
+	// CreatePayment sends the payment ID to Midtrans as the order ID
+	payment, err := s.repo.GetByID(ctx, payload.OrderID)
+	if err != nil {
+		return err
+	}
 
-		// Validate Midtrans signature
-		if !s.midtransClient.ValidateWebhookSignature(
-			payload.OrderID,
-			payload.StatusCode,
-			payload.GrossAmount,
-			payload.SignatureKey,
-		) {
-			logger.Error("Invalid Midtrans webhook signature")
-			return errors.New("invalid webhook signature")
-		}
+	grossAmount, err := strconv.ParseFloat(payload.GrossAmount, 64)
+	if err != nil || grossAmount != float64(payment.Amount) {
+		return ErrInvalidAmount
+	}
 
-		// Map Midtrans status to internal status
-		newStatus := PaymentStatus(midtrans.MapTransactionStatus(
-			midtrans.TransactionStatus(payload.TransactionStatus),
-		))
+	newStatus, err := webhookStatus(payload, payment.Status)
+	if err != nil {
+		return err
+	}
 
-		if newStatus == "" {
-			logger.Error("Invalid payment status in webhook")
-			return errors.New("invalid payment status")
-		}
-
-		// Update payment status
-		if err := s.repo.UpdateStatus(ctx, payment.ID, newStatus, payload.ProviderRef); err != nil {
-			logger.ErrorWithErr(err, "Failed to update payment status")
-			return err
-		}
-
-		// Publish payment event
-		if err := s.publishPaymentEvent(ctx, payment, newStatus); err != nil {
-			logger.ErrorWithErr(err, "Failed to publish payment event")
-		}
-
-		logger.Infof("Payment %s updated to status: %s (from Midtrans)", payment.ID, newStatus)
+	// Midtrans repeats and reorders notifications, so ignore any that would not move the payment forward
+	if !canTransition(payment.Status, newStatus) {
+		logger.Infof("Ignoring Midtrans status %s for payment %s in status %s",
+			payload.TransactionStatus, payment.ID, payment.Status)
 		return nil
 	}
 
-	// Fallback to generic webhook handling
-	payment, err = s.repo.GetByID(ctx, payload.PaymentID)
-	if err != nil {
-		logger.ErrorWithErr(err, "Failed to get payment")
+	providerRef := payload.TransactionID
+	if providerRef == "" {
+		providerRef = payment.ProviderRef
+	}
+	if err := s.repo.UpdateStatus(ctx, payment.ID, newStatus, providerRef); err != nil {
 		return err
 	}
 
-	// Validate webhook signature (mock implementation)
-	if !s.validateSignature(payload) {
-		logger.Error("Invalid webhook signature")
-		return errors.New("invalid webhook signature")
-	}
-
-	// Update payment status
-	newStatus := map[string]PaymentStatus{
-		"success": StatusSuccess,
-		"failed":  StatusFailed,
-		"refund":  StatusRefunded,
-	}[payload.Status]
-
-	if newStatus == "" {
-		logger.Error("Invalid payment status in webhook")
-		return errors.New("invalid payment status")
-	}
-
-	if err := s.repo.UpdateStatus(ctx, payment.ID, newStatus, payload.ProviderRef); err != nil {
-		logger.ErrorWithErr(err, "Failed to update payment status")
-		return err
-	}
-
-	// Publish payment event
 	if err := s.publishPaymentEvent(ctx, payment, newStatus); err != nil {
 		logger.ErrorWithErr(err, "Failed to publish payment event")
 	}
 
 	logger.Infof("Payment %s updated to status: %s", payment.ID, newStatus)
 	return nil
+}
+
+// webhookStatus converts a Midtrans notification to a payment status
+func webhookStatus(payload *WebhookPayload, current PaymentStatus) (PaymentStatus, error) {
+	// A card capture flagged by fraud detection is not paid until it is approved
+	if payload.FraudStatus == "challenge" {
+		return StatusPending, nil
+	}
+
+	switch midtrans.MapTransactionStatus(midtrans.TransactionStatus(payload.TransactionStatus)) {
+	case "pending":
+		return StatusPending, nil
+	case "success":
+		return StatusSuccess, nil
+	case "failed":
+		return StatusFailed, nil
+	case "refunded":
+		return StatusRefunded, nil
+	case "cancelled":
+		// Cancelling a captured payment returns the money
+		if current == StatusSuccess {
+			return StatusRefunded, nil
+		}
+		return StatusFailed, nil
+	default:
+		return "", ErrInvalidStatus
+	}
+}
+
+func canTransition(from, to PaymentStatus) bool {
+	switch from {
+	case StatusPending:
+		return to != StatusPending
+	case StatusFailed:
+		// The customer can retry a denied order with another payment method
+		return to == StatusSuccess
+	case StatusSuccess:
+		return to == StatusRefunded
+	default:
+		return false
+	}
 }
 
 func (s *service) GetPayment(ctx context.Context, paymentID string) (*Payment, error) {
@@ -208,11 +213,6 @@ func (s *service) GetPayment(ctx context.Context, paymentID string) (*Payment, e
 func (s *service) generatePaymentURL(payment *Payment) string {
 	// Mock implementation - in real scenario, this would call payment gateway API
 	return "https://payment-gateway.example.com/pay/" + payment.ID
-}
-
-func (s *service) validateSignature(payload *WebhookPayload) bool {
-	// Mock implementation - in real scenario, validate webhook signature
-	return payload.Signature != ""
 }
 
 func (s *service) publishPaymentEvent(ctx context.Context, payment *Payment, status PaymentStatus) error {

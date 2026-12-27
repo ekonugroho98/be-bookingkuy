@@ -2,6 +2,7 @@ package payment
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/ekonugroho98/be-bookingkuy/internal/shared/logger"
@@ -64,7 +65,16 @@ func (h *Handler) HandleWebhook(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.service.HandleWebhook(r.Context(), &payload); err != nil {
 		logger.ErrorWithErr(err, "Failed to handle webhook")
-		respondWithError(w, http.StatusBadRequest, err.Error())
+		switch {
+		case errors.Is(err, ErrInvalidSignature):
+			respondWithError(w, http.StatusUnauthorized, err.Error())
+		case errors.Is(err, ErrPaymentNotFound):
+			respondWithError(w, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrInvalidAmount), errors.Is(err, ErrInvalidStatus):
+			respondWithError(w, http.StatusBadRequest, err.Error())
+		default:
+			respondWithError(w, http.StatusInternalServerError, "Internal server error")
+		}
 		return
 	}
 

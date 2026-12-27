@@ -28,10 +28,10 @@ Backend untuk Bookingkuy Global OTA dibangun dengan Go menggunakan arsitektur Mo
    ```
 
    Required variables:
-   - `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`
-   - `JWT_SECRET` (change in production!)
-   - `HOTELBEDS_API_KEY`, `HOTELBEDS_SECRET`
-   - `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`
+   - `BOOKINGKUY_DATABASE_HOST`, `BOOKINGKUY_DATABASE_PORT`, `BOOKINGKUY_DATABASE_USER`, `BOOKINGKUY_DATABASE_PASSWORD`, `BOOKINGKUY_DATABASE_NAME`
+   - `BOOKINGKUY_JWT_SECRET` (change in production!)
+   - `BOOKINGKUY_HOTELBEDS_APIKEY`, `BOOKINGKUY_HOTELBEDS_SECRET`
+   - `BOOKINGKUY_MIDTRANS_SERVERKEY`, `BOOKINGKUY_MIDTRANS_CLIENTKEY` (payment webhooks are rejected without the server key)
 
 3. **Start services with Docker**
    ```bash
