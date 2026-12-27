@@ -30,7 +30,7 @@ func NewRepository(database *db.DB) Repository {
 
 func (r *repository) Create(ctx context.Context, payment *Payment) error {
 	query := `
-		INSERT INTO payments (id, booking_id, provider, method, amount, currency, status, provider_reference, created_at)
+		INSERT INTO payments (id, booking_id, provider, payment_method, amount, currency, status, provider_reference, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 	`
 
@@ -48,7 +48,7 @@ func (r *repository) Create(ctx context.Context, payment *Payment) error {
 
 func (r *repository) GetByID(ctx context.Context, id string) (*Payment, error) {
 	query := `
-		SELECT id, booking_id, provider, method, amount, currency, status, provider_reference, created_at
+		SELECT id, booking_id, provider, payment_method, amount, currency, status, provider_reference, created_at
 		FROM payments
 		WHERE id = $1
 	`
@@ -63,7 +63,7 @@ func (r *repository) GetByID(ctx context.Context, id string) (*Payment, error) {
 
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, fmt.Errorf("payment not found")
+			return nil, ErrPaymentNotFound
 		}
 		return nil, fmt.Errorf("failed to get payment: %w", err)
 	}
@@ -73,7 +73,7 @@ func (r *repository) GetByID(ctx context.Context, id string) (*Payment, error) {
 
 func (r *repository) GetByBookingID(ctx context.Context, bookingID string) (*Payment, error) {
 	query := `
-		SELECT id, booking_id, provider, method, amount, currency, status, provider_reference, created_at
+		SELECT id, booking_id, provider, payment_method, amount, currency, status, provider_reference, created_at
 		FROM payments
 		WHERE booking_id = $1
 		ORDER BY created_at DESC
@@ -90,7 +90,7 @@ func (r *repository) GetByBookingID(ctx context.Context, bookingID string) (*Pay
 
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, fmt.Errorf("payment not found")
+			return nil, ErrPaymentNotFound
 		}
 		return nil, fmt.Errorf("failed to get payment by booking ID: %w", err)
 	}
@@ -115,7 +115,7 @@ func (r *repository) UpdateStatus(ctx context.Context, id string, status Payment
 
 func (r *repository) GetByProviderRef(ctx context.Context, providerRef string) (*Payment, error) {
 	query := `
-		SELECT id, booking_id, provider, method, amount, currency, status, provider_reference, created_at
+		SELECT id, booking_id, provider, payment_method, amount, currency, status, provider_reference, created_at
 		FROM payments
 		WHERE provider_reference = $1
 		ORDER BY created_at DESC
@@ -132,7 +132,7 @@ func (r *repository) GetByProviderRef(ctx context.Context, providerRef string) (
 
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, fmt.Errorf("payment not found")
+			return nil, ErrPaymentNotFound
 		}
 		return nil, fmt.Errorf("failed to get payment by provider ref: %w", err)
 	}

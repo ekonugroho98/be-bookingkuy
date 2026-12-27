@@ -8,4 +8,6 @@ var (
 	ErrInvalidPayment     = errors.New("invalid payment")
 	ErrPaymentFailed      = errors.New("payment failed")
 	ErrInvalidAmount      = errors.New("invalid amount")
+	ErrInvalidSignature   = errors.New("invalid webhook signature")
+	ErrInvalidStatus      = errors.New("invalid payment status")
 )

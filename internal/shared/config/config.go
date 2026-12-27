@@ -101,6 +101,15 @@ func Load() (*Config, error) {
 	viper.BindEnv("redis.password", "BOOKINGKUY_REDIS_PASSWORD")
 	viper.BindEnv("redis.db", "BOOKINGKUY_REDIS_DB")
 	viper.BindEnv("environment", "BOOKINGKUY_ENVIRONMENT")
+	viper.BindEnv("hotelbeds.apikey", "BOOKINGKUY_HOTELBEDS_APIKEY")
+	viper.BindEnv("hotelbeds.secret", "BOOKINGKUY_HOTELBEDS_SECRET")
+	viper.BindEnv("hotelbeds.baseurl", "BOOKINGKUY_HOTELBEDS_BASEURL")
+	viper.BindEnv("midtrans.merchantid", "BOOKINGKUY_MIDTRANS_MERCHANTID")
+	viper.BindEnv("midtrans.clientkey", "BOOKINGKUY_MIDTRANS_CLIENTKEY")
+	viper.BindEnv("midtrans.serverkey", "BOOKINGKUY_MIDTRANS_SERVERKEY")
+	viper.BindEnv("midtrans.isproduction", "BOOKINGKUY_MIDTRANS_ISPRODUCTION")
+	viper.BindEnv("sendgrid.apikey", "BOOKINGKUY_SENDGRID_APIKEY")
+	viper.BindEnv("sendgrid.fromemail", "BOOKINGKUY_SENDGRID_FROMEMAIL")
 
 	if err := viper.Unmarshal(cfg); err != nil {
 		return nil, fmt.Errorf("error unmarshaling config: %w", err)

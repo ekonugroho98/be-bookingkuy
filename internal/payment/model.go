@@ -63,18 +63,14 @@ func NewPayment(bookingID string, req *CreatePaymentRequest, amount int) *Paymen
 	}
 }
 
-// WebhookPayload represents payment webhook payload
+// WebhookPayload is a Midtrans HTTP notification
 type WebhookPayload struct {
-	PaymentID       string `json:"payment_id"`
-	ProviderRef     string `json:"provider_reference"`
-	Status          string `json:"status"`
-	Signature       string `json:"signature"`
-
-	// Midtrans specific fields
-	OrderID         string `json:"order_id,omitempty"`
-	StatusCode      string `json:"status_code,omitempty"`
-	GrossAmount     string `json:"gross_amount,omitempty"`
-	SignatureKey    string `json:"signature_key,omitempty"`
-	PaymentType     string `json:"payment_type,omitempty"`
-	TransactionStatus string `json:"transaction_status,omitempty"`
+	OrderID           string `json:"order_id"`
+	TransactionID     string `json:"transaction_id"`
+	StatusCode        string `json:"status_code"`
+	GrossAmount       string `json:"gross_amount"`
+	SignatureKey      string `json:"signature_key"`
+	PaymentType       string `json:"payment_type"`
+	TransactionStatus string `json:"transaction_status"`
+	FraudStatus       string `json:"fraud_status,omitempty"`
 }

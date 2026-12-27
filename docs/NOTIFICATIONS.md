@@ -173,9 +173,10 @@ Located in `internal/webhook/handler.go`:
    - Configurable timeout (default 30s)
 
 2. **Incoming Webhooks**
-   - Midtrans payment webhooks
    - Hotelbeds booking webhooks
-   - Signature verification
+   - Signature required on every request
+
+Midtrans payment notifications are handled by `internal/payment` (`POST /api/v1/payments/webhook`).
 
 ### Sending Webhooks
 

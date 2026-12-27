@@ -8,11 +8,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
 	"github.com/ekonugroho98/be-bookingkuy/internal/shared/logger"
 )
+
+const maxWebhookBody = 1 << 20 // 1 MiB
 
 // Handler handles webhooks from external services
 type Handler struct {
@@ -30,8 +33,12 @@ func NewHandler(secret string) *Handler {
 	}
 }
 
-// VerifySignature verifies webhook signature
+// VerifySignature verifies webhook signature. It rejects everything when no secret is configured.
 func (h *Handler) VerifySignature(payload []byte, signature string) bool {
+	if h.secret == "" {
+		return false
+	}
+
 	mac := hmac.New(sha256.New, []byte(h.secret))
 	mac.Write(payload)
 	expectedSignature := hex.EncodeToString(mac.Sum(nil))
@@ -115,47 +122,23 @@ func (h *Handler) RetryWebhook(ctx context.Context, url string, payload map[stri
 	return fmt.Errorf("webhook failed after %d attempts: %w", maxAttempts, lastErr)
 }
 
-// HandleMidtransWebhook handles Midtrans webhook
-func (h *Handler) HandleMidtransWebhook(w http.ResponseWriter, r *http.Request) {
-	var payload map[string]interface{}
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		http.Error(w, "Invalid payload", http.StatusBadRequest)
-		return
-	}
-
-	// Verify signature if present
-	if signature := r.Header.Get("X-Signature"); signature != "" {
-		payloadBytes, _ := json.Marshal(payload)
-		if !h.VerifySignature(payloadBytes, signature) {
-			http.Error(w, "Invalid signature", http.StatusUnauthorized)
-			return
-		}
-	}
-
-	logger.Infof("Midtrans webhook received: %+v", payload)
-
-	// TODO: Process webhook payload and update payment status
-	// This should trigger payment service to handle the webhook
-
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("OK"))
-}
-
 // HandleHotelbedsWebhook handles Hotelbeds webhook
 func (h *Handler) HandleHotelbedsWebhook(w http.ResponseWriter, r *http.Request) {
-	var payload map[string]interface{}
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
+	if err != nil {
 		http.Error(w, "Invalid payload", http.StatusBadRequest)
 		return
 	}
 
-	// Verify signature if present
-	if signature := r.Header.Get("X-Signature"); signature != "" {
-		payloadBytes, _ := json.Marshal(payload)
-		if !h.VerifySignature(payloadBytes, signature) {
-			http.Error(w, "Invalid signature", http.StatusUnauthorized)
-			return
-		}
+	if !h.VerifySignature(body, r.Header.Get("X-Signature")) {
+		http.Error(w, "Invalid signature", http.StatusUnauthorized)
+		return
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		http.Error(w, "Invalid payload", http.StatusBadRequest)
+		return
 	}
 
 	logger.Infof("Hotelbeds webhook received: %+v", payload)

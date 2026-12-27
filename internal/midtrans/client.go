@@ -3,6 +3,7 @@ package midtrans
 import (
 	"bytes"
 	"crypto/sha512"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -202,14 +203,19 @@ func (c *Client) GenerateSnapToken(req *ChargeRequest) (string, error) {
 	return "", fmt.Errorf("no token or redirect URL in response")
 }
 
-// ValidateWebhookSignature validates webhook signature
+// ValidateWebhookSignature validates webhook signature.
+// Without a server key the digest covers only public values and anyone could forge it, so it is always rejected.
 func (c *Client) ValidateWebhookSignature(orderID, statusCode, grossAmount, signatureKey string) bool {
+	if c.config.ServerKey == "" {
+		return false
+	}
+
 	// Signature format: SHA512(order_id + status_code + gross_amount + server_key)
 	data := orderID + statusCode + grossAmount + c.config.ServerKey
 	hash := sha512.Sum512([]byte(data))
 	calculatedSignature := fmt.Sprintf("%x", hash)
 
-	return calculatedSignature == signatureKey
+	return subtle.ConstantTimeCompare([]byte(calculatedSignature), []byte(signatureKey)) == 1
 }
 
 // MapTransactionStatus maps Midtrans status to our internal status
