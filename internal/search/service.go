@@ -28,12 +28,12 @@ func NewService(repo Repository) Service {
 func (s *service) SearchHotels(ctx context.Context, req *SearchRequest, opts *SearchOptions) (*SearchResult, error) {
 	// Validate dates
 	if req.CheckOut.Before(req.CheckIn) || req.CheckOut.Equal(req.CheckIn) {
-		return nil, fmt.Errorf("check-out date must be after check-in date")
+		return nil, fmt.Errorf("%w: check-out date must be after check-in date", ErrInvalidDates)
 	}
 
 	// Validate guests
 	if req.Guests < 1 || req.Guests > 10 {
-		return nil, fmt.Errorf("number of guests must be between 1 and 10")
+		return nil, fmt.Errorf("%w: number of guests must be between 1 and 10", ErrInvalidGuests)
 	}
 
 	// Set default pagination options

@@ -24,6 +24,22 @@ func (m *MockRepository) SearchHotels(ctx context.Context, req *SearchRequest, o
 	return args.Get(0).(*SearchResult), args.Error(1)
 }
 
+func (m *MockRepository) Autocomplete(ctx context.Context, query string, opts *AutocompleteOptions) (*AutocompleteResponse, error) {
+	args := m.Called(ctx, query, opts)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*AutocompleteResponse), args.Error(1)
+}
+
+func (m *MockRepository) GetPopularDestinations(ctx context.Context, limit int) ([]AutocompleteResult, error) {
+	args := m.Called(ctx, limit)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]AutocompleteResult), args.Error(1)
+}
+
 // TestNewService tests creating a new search service
 func TestNewService(t *testing.T) {
 	mockRepo := new(MockRepository)
@@ -61,14 +77,14 @@ func TestService_SearchHotels_Success(t *testing.T) {
 			{
 				ID:      "hotel-1",
 				Name:    "Grand Hotel Bali",
-				Country: "Indonesia",
+				CountryCode: "ID",
 				City:    "Bali",
 				Rating:  pointerToFloat64(4.5),
 			},
 			{
 				ID:      "hotel-2",
 				Name:    "Bali Beach Resort",
-				Country: "Indonesia",
+				CountryCode: "ID",
 				City:    "Bali",
 				Rating:  pointerToFloat64(4.0),
 			},
@@ -293,7 +309,7 @@ func TestService_SearchHotels_WithPriceFilters(t *testing.T) {
 			{
 				ID:      "hotel-1",
 				Name:    "Bali Resort",
-				Country: "Indonesia",
+				CountryCode: "ID",
 				City:    "Bali",
 			},
 		},
@@ -612,7 +628,7 @@ func TestSearchResult_Structure(t *testing.T) {
 			{
 				ID:      "hotel-1",
 				Name:    "Test Hotel",
-				Country: "Indonesia",
+				CountryCode: "ID",
 				City:    "Bali",
 			},
 		},
@@ -638,7 +654,7 @@ func TestHotel_Structure(t *testing.T) {
 	hotel := &Hotel{
 		ID:          "hotel-1",
 		Name:        "Grand Hotel",
-		Country:     "Indonesia",
+		CountryCode:     "ID",
 		City:        "Bali",
 		Rating:      &rating,
 		MinPrice:    &minPrice,
@@ -648,7 +664,7 @@ func TestHotel_Structure(t *testing.T) {
 
 	assert.Equal(t, "hotel-1", hotel.ID)
 	assert.Equal(t, "Grand Hotel", hotel.Name)
-	assert.Equal(t, "Indonesia", hotel.Country)
+	assert.Equal(t, "ID", hotel.CountryCode)
 	assert.Equal(t, "Bali", hotel.City)
 	assert.Equal(t, 4.5, *hotel.Rating)
 	assert.Equal(t, 500000, *hotel.MinPrice)

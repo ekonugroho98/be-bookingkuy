@@ -2,6 +2,7 @@ package search
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/ekonugroho98/be-bookingkuy/internal/shared/logger"
@@ -52,7 +53,7 @@ func (h *Handler) SearchHotels(w http.ResponseWriter, r *http.Request) {
 	result, err := h.service.SearchHotels(r.Context(), &req, opts)
 	if err != nil {
 		logger.ErrorWithErr(err, "Failed to search hotels")
-		if err == ErrInvalidDates {
+		if errors.Is(err, ErrInvalidDates) || errors.Is(err, ErrInvalidGuests) {
 			respondWithError(w, http.StatusBadRequest, err.Error())
 		} else {
 			respondWithError(w, http.StatusInternalServerError, "Internal server error")
